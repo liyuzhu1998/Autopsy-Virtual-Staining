@@ -167,14 +167,27 @@ def bilinear_sampler(img, x, y):
     # rescale x and y to [0, W-1/H-1]
     x = tf.cast(x, 'float32')
     y = tf.cast(y, 'float32')
-    x = 0.5 * ((x + 1.0) * tf.cast(max_x-1, 'float32'))
-    y = 0.5 * ((y + 1.0) * tf.cast(max_y-1, 'float32'))
+    x = 0.5 * ((x + 1.0) * tf.cast(max_x, 'float32'))
+    y = 0.5 * ((y + 1.0) * tf.cast(max_y, 'float32'))
 
     # grab 4 nearest corner points for each (x_i, y_i)
     x0 = tf.cast(tf.floor(x), 'int32')
     x1 = x0 + 1
     y0 = tf.cast(tf.floor(y), 'int32')
     y1 = y0 + 1
+
+    # corners outside the image contribute zero (zero padding)
+    x0_in = tf.cast((x0 >= zero) & (x0 <= max_x), 'float32')
+    x1_in = tf.cast((x1 >= zero) & (x1 <= max_x), 'float32')
+    y0_in = tf.cast((y0 >= zero) & (y0 <= max_y), 'float32')
+    y1_in = tf.cast((y1 >= zero) & (y1 <= max_y), 'float32')
+
+    # recast as float for delta calculation (before clipping, so that the
+    # weights stay correct on the last row/column)
+    x0_f = tf.cast(x0, 'float32')
+    x1_f = tf.cast(x1, 'float32')
+    y0_f = tf.cast(y0, 'float32')
+    y1_f = tf.cast(y1, 'float32')
 
     # clip to range [0, H-1/W-1] to not violate img boundaries
     x0 = tf.clip_by_value(x0, zero, max_x)
@@ -188,17 +201,11 @@ def bilinear_sampler(img, x, y):
     Ic = get_pixel_value(img, x1, y0)
     Id = get_pixel_value(img, x1, y1)
 
-    # recast as float for delta calculation
-    x0 = tf.cast(x0, 'float32')
-    x1 = tf.cast(x1, 'float32')
-    y0 = tf.cast(y0, 'float32')
-    y1 = tf.cast(y1, 'float32')
-
     # calculate deltas
-    wa = (x1-x) * (y1-y)
-    wb = (x1-x) * (y-y0)
-    wc = (x-x0) * (y1-y)
-    wd = (x-x0) * (y-y0)
+    wa = (x1_f-x) * (y1_f-y) * x0_in * y0_in
+    wb = (x1_f-x) * (y-y0_f) * x0_in * y1_in
+    wc = (x-x0_f) * (y1_f-y) * x1_in * y0_in
+    wd = (x-x0_f) * (y-y0_f) * x1_in * y1_in
 
     # add dimension for addition
     wa = tf.expand_dims(wa, axis=3)
